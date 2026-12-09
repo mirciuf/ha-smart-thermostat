@@ -264,6 +264,7 @@ ha-smart-thermostat/
 
 ## 📝 Istoric versiuni
 
+- **1.8.1** — câmpurile de entități din configurare folosesc selectorul nativ HA, cu căutare după nume sau `entity_id`
 - **1.8.0** — al doilea switch de radiator (opțional), comandat împreună cu primul; cardul și `hvac_action` consideră încălzirea activă dacă oricare switch e pornit
 - **1.7.0** — folderul integrării a fost redenumit în `toptech_smart_thermostat`; `en.json` tradus în engleză; texte lipsă adăugate în traduceri; README actualizat
 - **1.6.0** — răcire prin climate entity cu protecție de funcționare minimă; pas de temperatură configurabil; logică AC partajată

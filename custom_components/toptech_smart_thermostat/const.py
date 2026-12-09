@@ -2,7 +2,7 @@
 
 DOMAIN = "toptech_smart_thermostat"
 NAME = "Smart Thermostat"
-VERSION = "1.8.0"
+VERSION = "1.8.1"
 
 # Config keys
 CONF_THERMOSTAT_NAME = "thermostat_name"
