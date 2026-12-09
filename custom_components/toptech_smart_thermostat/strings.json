@@ -8,6 +8,7 @@
           "thermostat_name": "Thermostat name",
           "temp_sensor": "Indoor temperature sensor",
           "heat_switch": "Radiator switch (heating)",
+          "heat_switch_2": "Second radiator switch (heating) — optional",
           "cool_type": "Cooling type",
           "cool_switch": "AC switch — used if cooling type is Switch",
           "ac_scene_cool_on": "AC turn-on scene — used if cooling type is Scene",
@@ -29,6 +30,7 @@
           "thermostat_name": "E.g. Living Room Thermostat, Bedroom Thermostat",
           "temp_sensor": "The sensor that measures the room temperature",
           "heat_switch": "The switch that controls the radiator valve",
+          "heat_switch_2": "Turned on and off together with the first radiator switch",
           "cool_type": "How you control the AC for cooling — a simple switch, on/off scenes (e.g. Tuya IR) or a climate entity (native AC or Tuya IR set up as climate)",
           "cool_switch": "The switch that controls the AC (only relevant if cooling type is Switch)",
           "ac_climate_cool_temp": "The fixed temperature set on the AC every time the thermostat starts cooling",
@@ -49,7 +51,8 @@
       "name_required": "The thermostat name is required.",
       "entity_required": "You must select an entity.",
       "invalid_range": "The minimum temperature must be lower than the maximum temperature.",
-      "cool_field_required": "Fill in the fields required for the selected cooling type."
+      "cool_field_required": "Fill in the fields required for the selected cooling type.",
+      "duplicate_switch": "The two radiator switches must be different."
     }
   },
   "options": {
@@ -65,6 +68,7 @@
         "data": {
           "temp_sensor": "Indoor temperature sensor",
           "heat_switch": "Radiator switch (heating)",
+          "heat_switch_2": "Second radiator switch (heating) — optional",
           "cool_type": "Cooling type",
           "cool_switch": "AC switch — used if cooling type is Switch",
           "ac_scene_cool_on": "AC turn-on scene — used if cooling type is Scene",
@@ -114,7 +118,8 @@
       "invalid_value": "Invalid value.",
       "entity_required": "You must select an entity.",
       "invalid_range": "The minimum temperature must be lower than the maximum temperature.",
-      "cool_field_required": "Fill in the fields required for the selected cooling type."
+      "cool_field_required": "Fill in the fields required for the selected cooling type.",
+      "duplicate_switch": "The two radiator switches must be different."
     }
   }
 }

@@ -8,6 +8,7 @@
           "thermostat_name": "Numele termostatului",
           "temp_sensor": "Senzor temperatură interior",
           "heat_switch": "Switch radiator (încălzire)",
+          "heat_switch_2": "Al doilea switch radiator (încălzire) — opțional",
           "cool_type": "Tip răcire",
           "cool_switch": "Switch AC — folosit dacă tipul de răcire e Switch",
           "ac_scene_cool_on": "Scenă pornire AC — folosită dacă tipul de răcire e Scenă",
@@ -29,6 +30,7 @@
           "thermostat_name": "Ex: Termostat Living, Termostat Dormitor",
           "temp_sensor": "Senzorul care măsoară temperatura în cameră",
           "heat_switch": "Switch-ul care controlează robinetul caloriferului",
+          "heat_switch_2": "Se pornește și se oprește împreună cu primul switch de radiator",
           "cool_type": "Cum controlezi AC-ul pentru răcire — switch simplu, scene de pornire/oprire (ex: Tuya IR) sau o entitate climate (AC nativ sau Tuya IR configurat ca climate)",
           "cool_switch": "Switch-ul care controlează AC-ul (relevant doar dacă tipul de răcire e Switch)",
           "ac_climate_cool_temp": "Temperatura fixă setată pe AC de fiecare dată când termostatul pornește răcirea",
@@ -49,7 +51,8 @@
       "name_required": "Numele termostatului este obligatoriu.",
       "entity_required": "Trebuie să selectați o entitate.",
       "invalid_range": "Temperatura minimă trebuie să fie mai mică decât temperatura maximă.",
-      "cool_field_required": "Completați câmpurile necesare pentru tipul de răcire selectat."
+      "cool_field_required": "Completați câmpurile necesare pentru tipul de răcire selectat.",
+      "duplicate_switch": "Cele două switch-uri de radiator trebuie să fie diferite."
     }
   },
   "options": {
@@ -65,6 +68,7 @@
         "data": {
           "temp_sensor": "Senzor temperatură interior",
           "heat_switch": "Switch radiator (încălzire)",
+          "heat_switch_2": "Al doilea switch radiator (încălzire) — opțional",
           "cool_type": "Tip răcire",
           "cool_switch": "Switch AC — folosit dacă tipul de răcire e Switch",
           "ac_scene_cool_on": "Scenă pornire AC — folosită dacă tipul de răcire e Scenă",
@@ -114,7 +118,8 @@
       "invalid_value": "Valoare invalidă.",
       "entity_required": "Trebuie să selectați o entitate.",
       "invalid_range": "Temperatura minimă trebuie să fie mai mică decât temperatura maximă.",
-      "cool_field_required": "Completați câmpurile necesare pentru tipul de răcire selectat."
+      "cool_field_required": "Completați câmpurile necesare pentru tipul de răcire selectat.",
+      "duplicate_switch": "Cele două switch-uri de radiator trebuie să fie diferite."
     }
   }
 }

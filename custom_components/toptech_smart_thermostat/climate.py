@@ -34,6 +34,7 @@ from .const import (
     CONF_THERMOSTAT_NAME,
     CONF_TEMP_SENSOR,
     CONF_HEAT_SWITCH,
+    CONF_HEAT_SWITCH_2,
     CONF_COOL_SWITCH,
     CONF_WINDOW_SENSOR,
     CONF_WINDOW_SENSOR_2,
@@ -58,6 +59,7 @@ from .const import (
     ATTR_WINDOW_OPEN,
     ATTR_OUTDOOR_TEMP,
     ATTR_HEAT_SWITCH,
+    ATTR_HEAT_SWITCH_2,
     ATTR_COOL_SWITCH,
     ATTR_TEMP_SENSOR,
     ATTR_PRESETS,
@@ -105,6 +107,7 @@ async def async_setup_entry(
         name=config.get(CONF_THERMOSTAT_NAME, "Smart Thermostat"),
         temp_sensor=config[CONF_TEMP_SENSOR],
         heat_switch=config[CONF_HEAT_SWITCH],
+        heat_switch_2=config.get(CONF_HEAT_SWITCH_2),
         cool_type=cool_type,
         cool_switch=config.get(CONF_COOL_SWITCH),
         window_sensor=config.get(CONF_WINDOW_SENSOR),
@@ -139,6 +142,7 @@ class SmartThermostat(RestoreEntity, ClimateEntity):
         name: str,
         temp_sensor: str,
         heat_switch: str,
+        heat_switch_2: str | None,
         cool_type: str,
         cool_switch: str | None,
         window_sensor: str | None,
@@ -172,6 +176,7 @@ class SmartThermostat(RestoreEntity, ClimateEntity):
         # Config
         self._temp_sensor = temp_sensor
         self._heat_switch = heat_switch
+        self._heat_switch_2 = heat_switch_2
         self._cool_type = cool_type
         self._cool_switch = cool_switch
         self._window_sensor = window_sensor
@@ -233,7 +238,7 @@ class SmartThermostat(RestoreEntity, ClimateEntity):
             return HVACAction.OFF
         if self._window_open:
             return HVACAction.IDLE
-        if self._is_switch_on(self._heat_switch):
+        if self._is_heat_on():
             return HVACAction.HEATING
         if self._cool_type == COOL_TYPE_SWITCH and self._is_switch_on(self._cool_switch):
             return HVACAction.COOLING
@@ -251,6 +256,7 @@ class SmartThermostat(RestoreEntity, ClimateEntity):
             ATTR_OUTDOOR_TEMP: self._outdoor_temp,
             ATTR_TEMP_SENSOR: self._temp_sensor,
             ATTR_HEAT_SWITCH: self._heat_switch,
+            ATTR_HEAT_SWITCH_2: self._heat_switch_2,
             ATTR_COOL_TYPE: self._cool_type,
             ATTR_COOL_SWITCH: self._cool_switch,
             ATTR_AC_SCENE_COOL_ON: self._ac_scene_cool_on,
@@ -328,7 +334,7 @@ class SmartThermostat(RestoreEntity, ClimateEntity):
         if self._outdoor_sensor and entity_id == self._outdoor_sensor:
             self._update_outdoor_temp()
             changed = True
-        if entity_id in (self._heat_switch, self._cool_switch):
+        if entity_id in (self._heat_switch, self._heat_switch_2, self._cool_switch):
             changed = True
         if self._ac_climate_entity and entity_id == self._ac_climate_entity:
             changed = True
@@ -467,17 +473,17 @@ class SmartThermostat(RestoreEntity, ClimateEntity):
             if self._outdoor_temp is not None and self._outdoor_temp > self._outdoor_threshold:
                 _LOGGER.debug("%s: Outdoor %.1f > threshold %.1f — heat blocked",
                     self._attr_name, self._outdoor_temp, self._outdoor_threshold)
-                await self._async_turn_off_switch(self._heat_switch)
+                await self._async_turn_off_heat()
                 self.async_write_ha_state()
                 return
 
-            heat_on = self._is_switch_on(self._heat_switch)
+            heat_on = self._is_heat_on()
             if heat_on:
                 if current >= target + self._hysteresis:
-                    await self._async_turn_off_switch(self._heat_switch)
+                    await self._async_turn_off_heat()
             else:
                 if current <= target - self._hysteresis:
-                    await self._async_turn_on_switch(self._heat_switch)
+                    await self._async_turn_on_heat()
 
         elif mode == HVACMode.COOL:
             if self._cool_type == COOL_TYPE_SWITCH and self._cool_switch:
@@ -533,8 +539,24 @@ class SmartThermostat(RestoreEntity, ClimateEntity):
             "scene", "turn_on", {"entity_id": scene_id}, blocking=True
         )
 
+    def _heat_switches(self) -> list[str]:
+        """All configured radiator switches (1 or 2)."""
+        return [s for s in (self._heat_switch, self._heat_switch_2) if s]
+
+    def _is_heat_on(self) -> bool:
+        """Heating counts as ON if at least one radiator switch is on."""
+        return any(self._is_switch_on(s) for s in self._heat_switches())
+
+    async def _async_turn_on_heat(self) -> None:
+        for switch_id in self._heat_switches():
+            await self._async_turn_on_switch(switch_id)
+
+    async def _async_turn_off_heat(self) -> None:
+        for switch_id in self._heat_switches():
+            await self._async_turn_off_switch(switch_id)
+
     async def _async_turn_off_all(self) -> None:
-        await self._async_turn_off_switch(self._heat_switch)
+        await self._async_turn_off_heat()
         if self._cool_type == COOL_TYPE_SWITCH:
             await self._async_turn_off_switch(self._cool_switch)
         elif self._cool_type == COOL_TYPE_SCENE:
@@ -723,7 +745,7 @@ class SmartThermostat(RestoreEntity, ClimateEntity):
             elif self._cool_type == COOL_TYPE_CLIMATE:
                 await self._async_turn_off_climate_if_safe()
         elif hvac_mode == HVACMode.COOL:
-            await self._async_turn_off_switch(self._heat_switch)
+            await self._async_turn_off_heat()
         self._attr_hvac_mode = hvac_mode
         await self._async_control()
 

@@ -132,7 +132,10 @@ class SmartThermostatCard extends HTMLElement {
 
     const heatSwitchId = attrs.heat_switch;
     const coolSwitchId = attrs.cool_switch;
-    const heatOn = heatSwitchId && this._hass.states[heatSwitchId]?.state === "on";
+    const heatSwitchId2 = attrs.heat_switch_2;
+    const heatOn = [heatSwitchId, heatSwitchId2].some(
+      (id) => id && this._hass.states[id]?.state === "on"
+    );
 
     // Each condition is independent — show both simultaneously if both active
     const outdoorBlocking = outdoorTemp != null && outdoorTemp > outdoorThr;

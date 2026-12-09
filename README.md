@@ -6,7 +6,7 @@ Un termostat inteligent complet pentru Home Assistant, cu control independent pe
 
 ## ✅ Funcționalități
 
-- **Control încălzire** — switch robinet calorifer
+- **Control încălzire** — unul sau două switch-uri de radiator (comandate împreună)
 - **Control răcire, în 3 variante** — switch AC, scene HA (pornire/oprire) sau o entitate `climate` (AC nativ sau IR)
 - **Protecție compresor AC** — timp minim de funcționare înainte de oprire (varianta Climate Entity)
 - **AC partajat între termostate** — AC-ul nu se oprește cât timp un alt termostat încă are nevoie de răcire
@@ -84,6 +84,7 @@ HACS acceptă o singură categorie pe repository, iar acesta este înregistrat c
 | **Numele termostatului** | Nume descriptiv | `Termostat Living` |
 | **Senzor temperatură interior** | Senzorul din cameră | `sensor.living_temperature` |
 | **Switch radiator** | Controlează robinetul caloriferului | `switch.robinet_living` |
+| **Al doilea switch radiator** | Opțional — al doilea releu/robinet, pornit și oprit împreună cu primul | `switch.robinet_living_2` |
 | **Tip răcire** | Fără răcire / Switch / Scenă / Climate Entity | `Climate Entity` |
 | **Switch AC** | Doar pentru tipul *Switch* | `switch.ac_living` |
 | **Scenă pornire / oprire AC** | Doar pentru tipul *Scenă* | `scene.ac_cool` / `scene.ac_off` |
@@ -263,6 +264,7 @@ ha-smart-thermostat/
 
 ## 📝 Istoric versiuni
 
+- **1.8.0** — al doilea switch de radiator (opțional), comandat împreună cu primul; cardul și `hvac_action` consideră încălzirea activă dacă oricare switch e pornit
 - **1.7.0** — folderul integrării a fost redenumit în `toptech_smart_thermostat`; `en.json` tradus în engleză; texte lipsă adăugate în traduceri; README actualizat
 - **1.6.0** — răcire prin climate entity cu protecție de funcționare minimă; pas de temperatură configurabil; logică AC partajată
 - **1.0.0** — lansare inițială

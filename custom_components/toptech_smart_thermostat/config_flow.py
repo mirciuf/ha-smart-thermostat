@@ -16,6 +16,7 @@ from .const import (
     CONF_THERMOSTAT_NAME,
     CONF_TEMP_SENSOR,
     CONF_HEAT_SWITCH,
+    CONF_HEAT_SWITCH_2,
     CONF_COOL_SWITCH,
     CONF_WINDOW_SENSOR,
     CONF_WINDOW_SENSOR_2,
@@ -170,6 +171,7 @@ class SmartThermostatConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         opt_window = {"none": "— Fără senzor —", **window_sensors}
         opt_temp = {"none": "— Fără senzor exterior —", **temp_sensors}
         opt_switch_cool = {"none": "— Fără switch AC —", **switches}
+        opt_switch_heat2 = {"none": "— Fără al doilea switch —", **switches}
         opt_scene = {"none": "— Fără scenă —", **scenes}
         opt_climate = {"none": "— Fără climate entity —", **climates}
 
@@ -181,6 +183,8 @@ class SmartThermostatConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 errors[CONF_TEMP_SENSOR] = "entity_required"
             elif not user_input.get(CONF_HEAT_SWITCH):
                 errors[CONF_HEAT_SWITCH] = "entity_required"
+            elif user_input.get(CONF_HEAT_SWITCH_2, "none") == user_input.get(CONF_HEAT_SWITCH):
+                errors[CONF_HEAT_SWITCH_2] = "duplicate_switch"
             elif float(user_input.get(CONF_MIN_TEMP, 0)) >= float(user_input.get(CONF_MAX_TEMP, 0)):
                 errors[CONF_MIN_TEMP] = "invalid_range"
             else:
@@ -188,7 +192,7 @@ class SmartThermostatConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
             if not errors:
                 data = dict(user_input)
-                for key in [CONF_WINDOW_SENSOR, CONF_WINDOW_SENSOR_2, CONF_OUTDOOR_SENSOR]:
+                for key in [CONF_HEAT_SWITCH_2, CONF_WINDOW_SENSOR, CONF_WINDOW_SENSOR_2, CONF_OUTDOOR_SENSOR]:
                     if data.get(key) == "none":
                         data[key] = None
                 _clean_cool_fields(data)
@@ -201,6 +205,7 @@ class SmartThermostatConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             vol.Required(CONF_THERMOSTAT_NAME, default="Termostat Camera"): str,
             vol.Required(CONF_TEMP_SENSOR): vol.In(temp_sensors),
             vol.Required(CONF_HEAT_SWITCH): vol.In(switches),
+            vol.Optional(CONF_HEAT_SWITCH_2, default="none"): vol.In(opt_switch_heat2),
             # Cool — tip + câmpuri pentru toate tipurile (doar cele relevante tipului ales sunt folosite)
             vol.Required(CONF_COOL_TYPE, default=COOL_TYPE_NONE): vol.In(COOL_TYPE_OPTIONS),
             vol.Optional(CONF_COOL_SWITCH, default="none"): vol.In(opt_switch_cool),
@@ -281,6 +286,7 @@ class SmartThermostatOptionsFlow(config_entries.OptionsFlow):
         opt_window = {"none": "— Fără senzor —", **window_sensors}
         opt_temp = {"none": "— Fără senzor exterior —", **temp_sensors}
         opt_switch_cool = {"none": "— Fără switch AC —", **switches}
+        opt_switch_heat2 = {"none": "— Fără al doilea switch —", **switches}
         opt_scene = {"none": "— Fără scenă —", **scenes}
         opt_climate = {"none": "— Fără climate entity —", **climates}
 
@@ -291,12 +297,14 @@ class SmartThermostatOptionsFlow(config_entries.OptionsFlow):
                 errors[CONF_TEMP_SENSOR] = "entity_required"
             elif not user_input.get(CONF_HEAT_SWITCH):
                 errors[CONF_HEAT_SWITCH] = "entity_required"
+            elif user_input.get(CONF_HEAT_SWITCH_2, "none") == user_input.get(CONF_HEAT_SWITCH):
+                errors[CONF_HEAT_SWITCH_2] = "duplicate_switch"
             else:
                 _validate_cool_fields(user_input, errors)
 
             if not errors:
                 data = dict(user_input)
-                for key in [CONF_WINDOW_SENSOR, CONF_WINDOW_SENSOR_2, CONF_OUTDOOR_SENSOR]:
+                for key in [CONF_HEAT_SWITCH_2, CONF_WINDOW_SENSOR, CONF_WINDOW_SENSOR_2, CONF_OUTDOOR_SENSOR]:
                     if data.get(key) == "none":
                         data[key] = None
                 _clean_cool_fields(data)
@@ -305,6 +313,7 @@ class SmartThermostatOptionsFlow(config_entries.OptionsFlow):
         schema = vol.Schema({
             vol.Required(CONF_TEMP_SENSOR, default=current.get(CONF_TEMP_SENSOR)): vol.In(temp_sensors),
             vol.Required(CONF_HEAT_SWITCH, default=current.get(CONF_HEAT_SWITCH)): vol.In(switches),
+            vol.Optional(CONF_HEAT_SWITCH_2, default=current.get(CONF_HEAT_SWITCH_2) or "none"): vol.In(opt_switch_heat2),
             vol.Required(CONF_COOL_TYPE, default=current_cool_type): vol.In(COOL_TYPE_OPTIONS),
             vol.Optional(CONF_COOL_SWITCH, default=current.get(CONF_COOL_SWITCH) or "none"): vol.In(opt_switch_cool),
             vol.Optional(CONF_AC_SCENE_COOL_ON, default=current.get(CONF_AC_SCENE_COOL_ON) or "none"): vol.In(opt_scene),

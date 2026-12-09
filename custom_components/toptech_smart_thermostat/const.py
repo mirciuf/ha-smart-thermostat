@@ -2,12 +2,13 @@
 
 DOMAIN = "toptech_smart_thermostat"
 NAME = "Smart Thermostat"
-VERSION = "1.7.0"
+VERSION = "1.8.0"
 
 # Config keys
 CONF_THERMOSTAT_NAME = "thermostat_name"
 CONF_TEMP_SENSOR = "temp_sensor"
 CONF_HEAT_SWITCH = "heat_switch"
+CONF_HEAT_SWITCH_2 = "heat_switch_2"
 CONF_COOL_SWITCH = "cool_switch"
 CONF_WINDOW_SENSOR = "window_sensor"
 CONF_WINDOW_SENSOR_2 = "window_sensor_2"
@@ -54,6 +55,7 @@ ATTR_OUTDOOR_THRESHOLD = "outdoor_temp_threshold"
 ATTR_WINDOW_OPEN = "window_open"
 ATTR_OUTDOOR_TEMP = "outdoor_temperature"
 ATTR_HEAT_SWITCH = "heat_switch"
+ATTR_HEAT_SWITCH_2 = "heat_switch_2"
 ATTR_COOL_SWITCH = "cool_switch"
 ATTR_TEMP_SENSOR = "temp_sensor"
 ATTR_AC_SCENE_COOL_ON = "ac_scene_cool_on"
