@@ -16,7 +16,7 @@ Un termostat inteligent complet pentru Home Assistant, cu control independent pe
 - **2 senzori geam/ușă** — oricare deschis oprește termostatul
 - **Senzori indisponibili** — ignorați automat, cu notificare în HA (nu opresc termostatul)
 - **Preseturi configurabile** — Acasă, Plecat, Noapte etc. cu temperaturi personalizate
-- **Card Lovelace custom** — cadran circular, responsive, compatibil cu orice temă HA
+- **Card Lovelace custom** — în stilul termostatului standard HA, cu detalii despre geam, exterior și histereză; responsive, compatibil cu orice temă
 - **Thumb draggabil** — modifici temperatura direct pe cadran
 - **Persistarea stării** — modul și temperatura țintă supraviețuiesc la restart HA
 - **Device info** — apare ca device în HA (compatibil cu automatizări prin `device_id`)
@@ -181,20 +181,28 @@ Când selectezi un preset din card, temperatura țintă se schimbă automat. Câ
 
 ## 🃏 Cardul Lovelace
 
-### Indicatori vizuali
+### Ce afișează
 
-| Indicator | Semnificație |
-|-----------|-------------|
-| 🪟 Albastru | Geam/ușă deschisă — termostatul oprit |
-| ☀️ Portocaliu | Temperatura exterioară > prag — încălzirea oprită |
-| 🔴 Radiator roșu | Încălzire activă (switch ON) |
-| 🟠 Radiator portocaliu | Mod heat, în așteptare |
-| ❄️ Fulg albastru | Răcire activă |
-| Arc gri | Termostat blocat sau oprit |
+| Element | Semnificație |
+|---------|-------------|
+| Arc portocaliu | Mod căldură activ |
+| Arc albastru | Mod răcire activ |
+| Arc gri | Termostat oprit |
+| Punctul mic de pe arc | Temperatura curentă din cameră |
+| Iconiță rotundă stânga sus (geam) | Apare doar cu senzor de geam configurat. Gri = geam închis; roșie = geam deschis și termostat oprit din această cauză |
+| Iconiță rotundă dreapta sus (soare) | Apare doar cu senzor exterior; portocalie = exteriorul cald blochează încălzirea |
+| Bulina albă | Temperatura țintă (se trage pe arc) |
+| Text deasupra cifrei | Starea: Inactiv, Încălzire, Răcire, Oprit, Geam deschis sau Blocat · exterior cald |
+| Cifra mare | Temperatura țintă |
+| Termometru + valoare | Temperatura curentă |
+
+Pe carduri foarte înguste (sub ~240px, de exemplu două pe rând pe telefon) iconițele din colțuri se ascund, iar starea rămâne vizibilă în text și în casete.
+
+Sub bara de moduri apar casetele de detalii: **Geam** (Închis/Deschis, doar dacă ai senzor de geam configurat), **Exterior** și **Prag ext.** (doar dacă ai senzor exterior configurat) și **Histereză**. Dacă ai preseturi, apar ca butoane între bara de moduri și casete.
 
 ### Modificare temperatură
 - **Butoane − / +** — pasul setat în configurare (implicit 0.5°C)
-- **Drag pe cadran** — apucă bulina albă și trage pe arc
+- **Drag pe cadran** — apucă bulina albă și trage pe arc; valoarea se trimite când eliberezi
 
 ---
 
@@ -264,6 +272,11 @@ ha-smart-thermostat/
 
 ## 📝 Istoric versiuni
 
+- **1.10.1** — iconița și caseta de geam apar pe card doar dacă termostatul are senzor de geam configurat (atribut nou `has_window_sensor`)
+- **1.10.0** — iconițe rotunde în colțurile cardului: geam (devine roșie când geamul deschis a oprit termostatul) și exterior (portocalie când exteriorul cald blochează încălzirea); butoanele −/+ răsfirate uniform și pe carduri de ~240px (desktop)
+- **1.9.2** — butoanele −/+ de pe card sunt răsfirate uniform în golul arcului; casetele de detalii pe două coloane la lățimi medii
+- **1.9.1** — card adaptat pentru mobil și carduri înguste (butoane −/+ sub arc, casete pe două coloane, fonturi scalate)
+- **1.9.0** — card Lovelace redesenat în stilul termostatului standard HA, cu casete de detalii (geam, exterior, prag, histereză) și tragere pe arc mai fluidă
 - **1.8.1** — câmpurile de entități din configurare folosesc selectorul nativ HA, cu căutare după nume sau `entity_id`
 - **1.8.0** — al doilea switch de radiator (opțional), comandat împreună cu primul; cardul și `hvac_action` consideră încălzirea activă dacă oricare switch e pornit
 - **1.7.0** — folderul integrării a fost redenumit în `toptech_smart_thermostat`; `en.json` tradus în engleză; texte lipsă adăugate în traduceri; README actualizat

@@ -1,11 +1,25 @@
 /**
- * Smart Thermostat Card v5.0
- * - Icons moved up (no overlap with arc)
- * - Rectangular mode buttons, dynamic width
- * - Fixed +/- button positions (min-width on temp display)
- * - Draggable thumb on arc
- * - Gray arc when blocked (window/outdoor)
+ * Smart Thermostat Card v6.0
+ * - Look & feel of the standard Home Assistant thermostat card
+ * - Thin arc with current-temperature marker, draggable target thumb
+ * - Round -/+ buttons inside the arc gap, icon-only mode bar
+ * - Detail tiles: window, outdoor temperature, outdoor threshold, hysteresis
+ * - Presets row (only when presets exist)
  */
+
+const ARC_START = -216;   // degrees, arc runs clockwise to ARC_END (252° sweep)
+const ARC_END = 36;
+const VB_W = 200;
+const VB_H = 170;
+const CX = 100;
+const CY = 100;
+const R = 80;
+
+const COLOR_HEAT = "var(--state-climate-heat-color, #ff8100)";
+const COLOR_COOL = "var(--state-climate-cool-color, #2b9af9)";
+const COLOR_IDLE = "var(--state-climate-idle-color, var(--disabled-color, #9e9e9e))";
+const COLOR_WARN = "var(--warning-color, #ff9800)";
+const COLOR_ERROR = "var(--error-color, #db4437)";
 
 class SmartThermostatCard extends HTMLElement {
   constructor() {
@@ -14,540 +28,572 @@ class SmartThermostatCard extends HTMLElement {
     this._config = {};
     this._hass = null;
     this._dragging = false;
+    this._lastKey = null;
+    this._pending = false;
   }
 
-  static getStubConfig() { return { entity: "" }; }
+  static getStubConfig(hass) {
+    const first = hass
+      ? Object.keys(hass.states).find(
+          (id) => id.startsWith("climate.") && "heat_switch" in (hass.states[id].attributes || {})
+        )
+      : null;
+    return { entity: first || "" };
+  }
 
   setConfig(config) {
     if (!config.entity) throw new Error("Trebuie să specificați o entitate");
     this._config = config;
-    this.render();
+    this._lastKey = null;
+    this._render();
   }
 
   set hass(hass) {
     this._hass = hass;
-    this.render();
+    const state = hass.states[this._config.entity];
+    const attrs = state ? state.attributes : {};
+    // Re-render only when the thermostat or one of its radiator switches changed
+    const key = [
+      state,
+      hass.states[attrs.heat_switch],
+      hass.states[attrs.heat_switch_2],
+    ];
+    const changed = !this._lastKey || key.some((v, i) => v !== this._lastKey[i]);
+    if (!changed) return;
+    this._lastKey = key;
+    if (this._dragging) {
+      this._pending = true; // apply after the drag ends
+      return;
+    }
+    this._render();
   }
+
+  getCardSize() { return 6; }
+
+  getGridOptions() { return { columns: 6, rows: "auto", min_columns: 4 }; }
 
   _call(domain, service, data) {
     this._hass.callService(domain, service, data);
   }
 
-  _arc(cx, cy, r, startDeg, endDeg) {
-    const r2d = d => d * Math.PI / 180;
-    const x1 = cx + r * Math.cos(r2d(startDeg));
-    const y1 = cy + r * Math.sin(r2d(startDeg));
-    const x2 = cx + r * Math.cos(r2d(endDeg));
-    const y2 = cy + r * Math.sin(r2d(endDeg));
+  // ---- geometry helpers ------------------------------------------------
+
+  _point(deg) {
+    const rad = (deg * Math.PI) / 180;
+    return { x: CX + R * Math.cos(rad), y: CY + R * Math.sin(rad) };
+  }
+
+  _arc(startDeg, endDeg) {
+    const a = this._point(startDeg);
+    const b = this._point(endDeg);
     const large = Math.abs(endDeg - startDeg) > 180 ? 1 : 0;
-    const sweep = endDeg > startDeg ? 1 : 0;
-    return `M ${x1} ${y1} A ${r} ${r} 0 ${large} ${sweep} ${x2} ${y2}`;
+    return `M ${a.x} ${a.y} A ${R} ${R} 0 ${large} 1 ${b.x} ${b.y}`;
   }
 
-  _degToTemp(deg, minTemp, maxTemp) {
-    const ARC_START = -216, ARC_END = 36;
-    const pct = (deg - ARC_START) / (ARC_END - ARC_START);
-    return Math.round((minTemp + pct * (maxTemp - minTemp)) * 2) / 2;
+  _pct(temp, minTemp, maxTemp) {
+    if (temp == null || isNaN(temp)) return 0;
+    return Math.min(Math.max((temp - minTemp) / (maxTemp - minTemp), 0), 1);
   }
 
-  _setupDrag(svg, entityId, minTemp, maxTemp, currentTarget, tempStep = 0.5) {
-    const CX = 100, CY = 100, R = 80;
-    const ARC_START = -216, ARC_END = 36;
+  _pctToDeg(pct) {
+    return ARC_START + pct * (ARC_END - ARC_START);
+  }
 
-    const getAngle = (clientX, clientY) => {
-      const rect = svg.getBoundingClientRect();
-      const scaleX = 200 / rect.width;
-      const scaleY = 185 / rect.height;
-      const x = (clientX - rect.left) * scaleX - CX;
-      const y = (clientY - rect.top) * scaleY - CY;
-      let deg = Math.atan2(y, x) * 180 / Math.PI;
-      return deg;
-    };
+  _snap(value, step, minTemp, maxTemp) {
+    const snapped = Math.round(value / step) * step;
+    const clamped = Math.min(Math.max(snapped, minTemp), maxTemp);
+    return Math.round(clamped * 100) / 100;
+  }
 
-    const clampDeg = (deg) => {
-      // Normalize to arc range
-      while (deg < ARC_START) deg += 360;
-      while (deg > ARC_START + 360) deg -= 360;
-      if (deg > ARC_END && deg < ARC_START + 360) {
-        // Outside arc — snap to nearest end
-        const distStart = Math.abs(deg - (ARC_START + 360));
-        const distEnd = Math.abs(deg - ARC_END);
-        deg = distEnd < distStart ? ARC_END : ARC_START;
+  _targetParts(temp) {
+    if (temp == null || isNaN(temp)) return { int: "—", dec: "" };
+    const fixed = Number(temp).toFixed(1);
+    const [i, d] = fixed.split(".");
+    return { int: i, dec: d === "0" ? "" : `.${d}` };
+  }
+
+  // ---- dragging --------------------------------------------------------
+
+  _setupDrag(svg, ctx) {
+    const thumb = svg.querySelector("#thumb");
+    if (!thumb) return;
+
+    const angleOf = (e) => {
+      const pt = svg.createSVGPoint();
+      pt.x = e.clientX;
+      pt.y = e.clientY;
+      const local = pt.matrixTransform(svg.getScreenCTM().inverse());
+      const x = local.x - CX;
+      const y = local.y - CY;
+      let deg = (Math.atan2(y, x) * 180) / Math.PI; // -180..180
+      if (deg > ARC_END && deg < 144) {
+        deg = deg < 90 ? ARC_END : ARC_START;      // inside the bottom gap
+      } else if (deg >= 144) {
+        deg -= 360;                                // 144..180 -> -216..-180
       }
       return Math.min(Math.max(deg, ARC_START), ARC_END);
     };
 
-    const onMove = (e) => {
-      if (!this._dragging) return;
+    thumb.addEventListener("pointerdown", (e) => {
+      this._dragging = true;
+      svg.setPointerCapture(e.pointerId);
       e.preventDefault();
-      const client = e.touches ? e.touches[0] : e;
-      let deg = getAngle(client.clientX, client.clientY);
-      deg = clampDeg(deg);
-      const newTemp = this._degToTemp(deg, minTemp, maxTemp);
-      if (newTemp !== currentTarget && newTemp >= minTemp && newTemp <= maxTemp) {
-        currentTarget = newTemp;
-        this._call("climate", "set_temperature", { entity_id: entityId, temperature: newTemp });
+    });
+
+    svg.addEventListener("pointermove", (e) => {
+      if (!this._dragging) return;
+      const pct = (angleOf(e) - ARC_START) / (ARC_END - ARC_START);
+      const temp = this._snap(ctx.minTemp + pct * (ctx.maxTemp - ctx.minTemp), ctx.step, ctx.minTemp, ctx.maxTemp);
+      this._dragTemp = temp;
+      this._previewTarget(temp, ctx);
+    });
+
+    const finish = () => {
+      if (!this._dragging) return;
+      this._dragging = false;
+      if (this._dragTemp != null && this._dragTemp !== ctx.target) {
+        this._call("climate", "set_temperature", { entity_id: ctx.entityId, temperature: this._dragTemp });
+      }
+      this._dragTemp = null;
+      if (this._pending) {
+        this._pending = false;
+        this._render();
       }
     };
-
-    const onUp = () => { this._dragging = false; };
-
-    const thumb = svg.querySelector("#drag-thumb");
-    if (thumb) {
-      thumb.addEventListener("mousedown", (e) => { this._dragging = true; e.preventDefault(); });
-      thumb.addEventListener("touchstart", (e) => { this._dragging = true; e.preventDefault(); }, { passive: false });
-    }
-
-    svg.addEventListener("mousemove", onMove);
-    svg.addEventListener("touchmove", onMove, { passive: false });
-    window.addEventListener("mouseup", onUp);
-    window.addEventListener("touchend", onUp);
+    svg.addEventListener("pointerup", finish);
+    svg.addEventListener("pointercancel", finish);
   }
 
-  render() {
-    if (!this._config || !this._hass) return;
+  _previewTarget(temp, ctx) {
+    const root = this.shadowRoot;
+    const deg = this._pctToDeg(this._pct(temp, ctx.minTemp, ctx.maxTemp));
+    const p = this._point(deg);
+    root.querySelector("#arc-active")?.setAttribute("d", this._arc(ARC_START, Math.max(deg, ARC_START + 0.01)));
+    const thumb = root.querySelector("#thumb");
+    thumb?.setAttribute("transform", `translate(${p.x} ${p.y})`);
+    const parts = this._targetParts(temp);
+    const intEl = root.querySelector("#t-int");
+    const decEl = root.querySelector("#t-dec");
+    if (intEl) intEl.textContent = parts.int;
+    if (decEl) decEl.textContent = parts.dec;
+  }
+
+  // ---- rendering -------------------------------------------------------
+
+  _render() {
+    if (!this._config.entity || !this._hass) return;
 
     const entityId = this._config.entity;
     const state = this._hass.states[entityId];
     if (!state) {
-      this.shadowRoot.innerHTML = `<ha-card><div style="padding:16px;color:var(--error-color)">Entitatea "${entityId}" nu a fost găsită.</div></ha-card>`;
+      this.shadowRoot.innerHTML = `<ha-card><div style="padding:16px;color:var(--error-color)">Entitatea „${entityId}” nu a fost găsită.</div></ha-card>`;
       return;
     }
 
-    const attrs       = state.attributes;
-    const hvacMode    = state.state;
+    const attrs = state.attributes;
+    const hvacMode = state.state;
     const currentTemp = attrs.current_temperature;
-    const targetTemp  = attrs.temperature;
-    const presetMode  = attrs.preset_mode || "none";
-    const windowOpen  = attrs.window_open || false;
+    const targetTemp = attrs.temperature;
+    const presetMode = attrs.preset_mode || "none";
+    const windowOpen = !!attrs.window_open;
+    const hasWindowSensor = attrs.has_window_sensor !== false;
     const outdoorTemp = attrs.outdoor_temperature;
-    const outdoorThr  = attrs.outdoor_temp_threshold || 20;
-    const hysteresis  = attrs.hysteresis || 0.5;
-    const name        = attrs.friendly_name || entityId;
-    const hvacModes   = attrs.hvac_modes || ["off", "heat"];
+    const outdoorThr = attrs.outdoor_temp_threshold != null ? attrs.outdoor_temp_threshold : 20;
+    const hysteresis = attrs.hysteresis != null ? attrs.hysteresis : 0.5;
+    const name = attrs.friendly_name || entityId;
+    const hvacModes = attrs.hvac_modes || ["off", "heat"];
     const presetModes = attrs.preset_modes || ["none"];
-    const minTemp     = attrs.min_temp || 5;
-    const maxTemp     = attrs.max_temp || 35;
-    const tempStep    = attrs.target_temperature_step || 0.5;
+    const minTemp = attrs.min_temp != null ? attrs.min_temp : 5;
+    const maxTemp = attrs.max_temp != null ? attrs.max_temp : 35;
+    const step = attrs.target_temperature_step || 0.5;
 
-    const heatSwitchId = attrs.heat_switch;
-    const coolSwitchId = attrs.cool_switch;
-    const heatSwitchId2 = attrs.heat_switch_2;
-    const heatOn = [heatSwitchId, heatSwitchId2].some(
+    const heatOn = [attrs.heat_switch, attrs.heat_switch_2].some(
       (id) => id && this._hass.states[id]?.state === "on"
     );
+    const hasOutdoor = outdoorTemp != null && !isNaN(outdoorTemp);
+    const outdoorBlocking = hasOutdoor && outdoorTemp > outdoorThr && hvacMode === "heat";
+    const action = attrs.hvac_action;
+    const isOff = hvacMode === "off";
+    const isBlocked = !isOff && (windowOpen || outdoorBlocking);
+    const isHeating = !isBlocked && (action === "heating" || (action == null && heatOn && hvacMode === "heat"));
+    const isCooling = !isBlocked && hvacMode === "cool" && action !== "idle" && action !== "off";
 
-    // Each condition is independent — show both simultaneously if both active
-    const outdoorBlocking = outdoorTemp != null && outdoorTemp > outdoorThr;
-    const windowBlocking  = windowOpen;
-    const isBlocked = windowBlocking || (outdoorBlocking && hvacMode === "heat");
-    const isOff     = hvacMode === "off" || isBlocked;
-    const isHeating = heatOn && hvacMode === "heat" && !isBlocked;
-    const isCooling = hvacMode === "cool" && !isBlocked;
+    let color = COLOR_IDLE;
+    let statusColor = null;
+    let statusLabel = "Inactiv";
+    if (isOff) { statusLabel = "Oprit"; }
+    else if (windowOpen) { statusLabel = "Geam deschis"; color = COLOR_IDLE; statusColor = COLOR_ERROR; }
+    else if (outdoorBlocking) { statusLabel = "Exterior cald"; color = COLOR_WARN; }
+    else if (isHeating) { statusLabel = "Încălzire"; color = COLOR_HEAT; }
+    else if (isCooling) { statusLabel = "Răcire"; color = COLOR_COOL; }
+    else if (hvacMode === "heat") { color = COLOR_HEAT; }
+    else if (hvacMode === "cool") { color = COLOR_COOL; }
+    const arcOpacity = isOff ? 0.35 : isBlocked ? 0.6 : 1;
 
-    // Arc color — gray when blocked or off
-    let arcColorHex = "#666";
-    if (!isBlocked) {
-      if (isHeating)             arcColorHex = "#e74c3c";
-      else if (isCooling)        arcColorHex = "#3498db";
-      else if (hvacMode === "heat") arcColorHex = "#e67e22";
-      else if (hvacMode === "cool") arcColorHex = "#2980b9";
-    }
+    const targetDeg = this._pctToDeg(this._pct(targetTemp, minTemp, maxTemp));
+    const thumb = this._point(targetDeg);
+    const hasCurrent = currentTemp != null && !isNaN(currentTemp);
+    const dot = this._point(this._pctToDeg(this._pct(currentTemp, minTemp, maxTemp)));
+    const parts = this._targetParts(targetTemp);
 
-    const ARC_START = -216, ARC_END = 36;
-    const CX = 100, CY = 100, R = 80;
-    const pct = targetTemp
-      ? Math.min(Math.max((targetTemp - minTemp) / (maxTemp - minTemp), 0), 1)
-      : 0.5;
-    const arcFill = ARC_START + pct * (ARC_END - ARC_START);
-    const tRad = arcFill * Math.PI / 180;
-    const thumbX = CX + R * Math.cos(tRad);
-    const thumbY = CY + R * Math.sin(tRad);
+    const modes = [
+      { mode: "off", icon: "mdi:power", label: "Oprit", active: "var(--secondary-text-color)" },
+      { mode: "heat", icon: "mdi:fire", label: "Căldură", active: COLOR_HEAT },
+      ...(hvacModes.includes("cool")
+        ? [{ mode: "cool", icon: "mdi:snowflake", label: "Răcire", active: COLOR_COOL }]
+        : []),
+    ];
 
-    const windowColor = windowOpen ? "#3498db" : "var(--secondary-text-color)";
-    const sunColor = outdoorBlocking ? "#e67e22" : "var(--secondary-text-color)";
+    // Corner badges: red window icon when an open window stopped the thermostat,
+    // amber sun icon when a warm outside stopped heating
+    const windowActive = windowOpen && !isOff;
+    const sunActive = outdoorBlocking;
 
-    // Center icon
-    let centerIcon = "";
-    if (isCooling) {
-      centerIcon = `<svg viewBox="0 0 24 24" class="center-icon" fill="#3498db">
-        <path d="M20 11h-2.5l1.8-1.8-1.4-1.4L15 10.7V8h-2v5h-2V8H9v2.7L6.1 7.8 4.7 9.2 6.5 11H4v2h2.5l-1.8 1.8 1.4 1.4L9 13.3V16h2v-5h2v5h2v-2.7l2.9 2.9 1.4-1.4L17.5 13H20v-2z"/>
-      </svg>`;
-    } else {
-      const rc = isHeating ? "#e74c3c" : (hvacMode === "heat" && !isBlocked ? "#e67e2299" : "var(--disabled-color,#999)");
-      centerIcon = `<svg viewBox="0 0 24 24" class="center-icon" fill="${rc}">
-        <path d="M19 8H5a3 3 0 0 0 0 6h1v2h2v-2h8v2h2v-2h1a3 3 0 0 0 0-6zm0 4H5a1 1 0 0 1 0-2h14a1 1 0 0 1 0 2z"/>
-      </svg>`;
-    }
-
-    // Mode buttons — only configured ones
-    const modeButtons = [
-      { mode: "off",  icon: "⏸️", label: "Off",     cls: "mode-off"  },
-      { mode: "heat", icon: "🔥", label: "Căldură", cls: "mode-heat" },
-      ...(hvacModes.includes("cool") ? [{ mode: "cool", icon: "❄️", label: "Răcire", cls: "mode-cool" }] : []),
+    const tiles = [
+      ...(hasWindowSensor
+        ? [
+            {
+              icon: windowOpen ? "mdi:window-open-variant" : "mdi:window-closed-variant",
+              label: "Geam",
+              value: windowOpen ? "Deschis" : "Închis",
+              color: windowOpen ? COLOR_ERROR : "",
+            },
+          ]
+        : []),
+      ...(hasOutdoor
+        ? [
+            {
+              icon: "mdi:thermometer",
+              label: "Exterior",
+              value: `${outdoorTemp}°C`,
+              color: outdoorBlocking ? COLOR_WARN : "",
+            },
+            { icon: "mdi:thermometer-lines", label: "Prag ext.", value: `${outdoorThr}°C`, color: "" },
+          ]
+        : []),
+      { icon: "mdi:plus-minus-variant", label: "Histereză", value: `${hysteresis}°C`, color: "" },
     ];
 
     this.shadowRoot.innerHTML = `
       <style>
         :host { display: block; }
         ha-card {
-          border-radius: 20px;
-          background: var(--ha-card-background, var(--card-background-color, #fff));
-          overflow: hidden;
-          box-shadow: var(--ha-card-box-shadow, 0 2px 12px rgba(0,0,0,0.15));
-          padding-bottom: 12px;
+          display: block;
           container-type: inline-size;
+          overflow: hidden;
         }
-
-        .name-bar {
+        .wrap { padding: 12px 16px 16px; }
+        .name {
           text-align: center;
-          padding: 14px 12px 0;
-          font-size: clamp(13px, 4cqi, 17px);
-          font-weight: 700;
+          font-size: clamp(14px, 4.5cqi, 18px);
+          font-weight: 500;
           color: var(--primary-text-color);
+          margin-bottom: 4px;
         }
-
-        .dial-wrap {
+        .dial-area { position: relative; width: 100%; max-width: 360px; margin: 0 auto; }
+        .dial {
           position: relative;
           width: 100%;
-          aspect-ratio: 1 / 0.82;
-          max-width: 320px;
-          margin: 0 auto;
+          aspect-ratio: ${VB_W} / ${VB_H};
+          min-height: 0;
         }
-        .dial-svg {
-          width: 100%; height: 100%;
-          overflow: visible;
-          cursor: default;
-        }
-        #drag-thumb { cursor: grab; }
-        #drag-thumb:active { cursor: grabbing; }
-
-        .dial-overlay {
+        svg { width: 100%; height: 100%; display: block; touch-action: none; overflow: visible; }
+        #thumb { cursor: grab; }
+        #thumb:active { cursor: grabbing; }
+        .center {
           position: absolute;
-          top: 46%; left: 50%;
+          left: 50%;
+          top: ${(CY / VB_H) * 100 - 2}%;
           transform: translate(-50%, -50%);
           text-align: center;
           pointer-events: none;
-          width: 55%;
+          width: 60%;
         }
-        .current-temp-wrap {
-          display: flex;
+        .status {
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          font-size: clamp(11px, 3.6cqi, 14px);
+          font-weight: 600;
+          color: ${statusColor || color};
+          margin-bottom: 2px;
+        }
+        .target {
+          display: inline-flex;
           align-items: flex-start;
-          justify-content: center;
           line-height: 1;
-        }
-        .current-temp {
-          font-size: clamp(28px, 12cqi, 52px);
-          font-weight: 800;
           color: var(--primary-text-color);
         }
-        .current-unit {
-          font-size: clamp(12px, 4cqi, 18px);
+        .target .int { font-size: clamp(30px, 17cqi, 68px); font-weight: 400; }
+        .target .side {
+          display: flex; flex-direction: column; align-items: flex-start;
+          margin: clamp(4px, 1.6cqi, 8px) 0 0 2px;
+        }
+        .target .unit { font-size: clamp(12px, 4cqi, 18px); color: var(--secondary-text-color); }
+        .target .dec { font-size: clamp(14px, 5cqi, 22px); }
+        .current {
+          display: inline-flex; align-items: center; gap: 2px;
+          margin-top: 6px;
+          font-size: clamp(12px, 4cqi, 16px);
           color: var(--secondary-text-color);
-          margin-top: 4px; margin-left: 2px;
         }
-        .center-icon {
-          width: clamp(20px, 6cqi, 30px);
-          height: clamp(20px, 6cqi, 30px);
-          margin-top: 4px;
-        }
-        .target-label {
-          font-size: clamp(10px, 3cqi, 13px);
+        .current ha-icon { --mdc-icon-size: clamp(14px, 4.4cqi, 18px); }
+        .badge {
+          position: absolute;
+          top: 0;
+          z-index: 1;
+          width: clamp(30px, 10cqi, 44px);
+          height: clamp(30px, 10cqi, 44px);
+          border-radius: 50%;
+          display: flex; align-items: center; justify-content: center;
+          background: var(--secondary-background-color);
           color: var(--secondary-text-color);
-          margin-top: 2px;
+          transition: color 0.2s, background 0.2s;
         }
-
-        /* +/- controls — fixed layout so buttons don't jump */
-        .temp-controls {
+        .badge.left { left: 0; }
+        .badge.right { right: 0; }
+        .badge::before {
+          content: "";
+          position: absolute; inset: 0;
+          border-radius: 50%;
+          background: currentColor;
+          opacity: 0;
+        }
+        .badge.active { background: transparent; }
+        .badge.active::before { opacity: 0.2; }
+        .badge.window.active { color: ${COLOR_ERROR}; }
+        .badge.sun.active { color: ${COLOR_WARN}; }
+        .badge ha-icon {
+          position: relative;
+          --mdc-icon-size: clamp(16px, 5.2cqi, 24px);
+        }
+        .adjust {
+          /* spans the gap between the two arc ends; space-evenly gives three equal spaces */
+          position: absolute;
+          left: 50%;
+          top: ${(147 / VB_H) * 100}%;
+          transform: translate(-50%, -50%);
+          width: 59%;
           display: flex;
           align-items: center;
-          justify-content: center;
-          gap: clamp(10px, 4cqi, 20px);
-          margin: clamp(-14px, -3cqi, -4px) 0 10px;
-          padding: 0 16px;
+          justify-content: space-evenly;
         }
-        .temp-btn {
-          flex-shrink: 0;
-          width: clamp(36px, 10cqi, 50px);
-          height: clamp(36px, 10cqi, 50px);
+        .round-btn {
+          width: clamp(36px, 11cqi, 44px);
+          height: clamp(36px, 11cqi, 44px);
           border-radius: 50%;
-          border: none;
-          background: var(--secondary-background-color);
-          color: ${arcColorHex};
-          font-size: clamp(20px, 6cqi, 28px);
-          font-weight: 300;
+          border: 1px solid var(--secondary-text-color);
+          background: transparent;
+          color: var(--primary-text-color);
           cursor: pointer;
           display: flex; align-items: center; justify-content: center;
-          box-shadow: 0 2px 6px rgba(0,0,0,0.12);
-          transition: filter 0.1s;
+          padding: 0;
+          transition: background 0.15s;
         }
-        .temp-btn:hover { filter: brightness(1.1); }
-        .temp-value-wrap {
-          /* Fixed width so decimal doesn't shift buttons */
-          width: clamp(90px, 26cqi, 130px);
-          text-align: center;
-          flex-shrink: 0;
-        }
-        .temp-value {
-          font-size: clamp(24px, 9cqi, 36px);
-          font-weight: 800;
-          color: var(--primary-text-color);
-        }
-        .temp-unit-s {
-          font-size: clamp(11px, 3cqi, 15px);
-          color: var(--secondary-text-color);
-        }
-
-        /* Mode buttons — rectangular, fill full width */
-        .mode-row {
+        .round-btn:hover { background: var(--secondary-background-color); }
+        .round-btn ha-icon { --mdc-icon-size: 22px; }
+        .modes {
           display: flex;
-          gap: 6px;
-          padding: 2px 12px 10px;
-        }
-        .mode-btn {
-          flex: 1;
-          padding: clamp(8px, 2.5cqi, 12px) 4px;
-          border-radius: 12px;
-          border: 2px solid var(--divider-color);
-          background: var(--secondary-background-color);
-          cursor: pointer;
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          justify-content: center;
-          gap: 3px;
-          transition: all 0.15s;
-        }
-        .mode-btn:hover { filter: brightness(1.08); }
-        .mode-btn-icon { font-size: clamp(16px, 5cqi, 22px); line-height: 1; }
-        .mode-btn-label {
-          font-size: clamp(9px, 2.5cqi, 12px);
-          font-weight: 700;
-          color: var(--secondary-text-color);
-        }
-        .mode-off.active  { border-color: #9ca3af; background: #9ca3af18; }
-        .mode-off.active .mode-btn-label { color: #9ca3af; }
-        .mode-heat.active { border-color: #e74c3c; background: #e74c3c18; }
-        .mode-heat.active .mode-btn-label { color: #e74c3c; }
-        .mode-cool.active { border-color: #3498db; background: #3498db18; }
-        .mode-cool.active .mode-btn-label { color: #3498db; }
-
-        /* Presets */
-        .preset-section {
-          display: ${presetModes.length > 1 ? "block" : "none"};
-          padding: 0 12px 6px;
-          text-align: center;
-        }
-        .preset-label {
-          font-size: clamp(9px, 2.5cqi, 11px);
-          font-weight: 700;
-          color: var(--secondary-text-color);
-          text-transform: uppercase;
-          letter-spacing: 1px;
-          margin-bottom: 5px;
-        }
-        .preset-btns {
-          display: flex; flex-wrap: wrap;
-          gap: 5px; justify-content: center;
-        }
-        .preset-btn {
-          padding: clamp(3px,1cqi,6px) clamp(8px,3cqi,14px);
-          border-radius: 20px;
-          border: 1.5px solid var(--divider-color);
-          background: var(--secondary-background-color);
-          color: var(--secondary-text-color);
-          font-size: clamp(10px, 3cqi, 13px);
-          font-weight: 600;
-          cursor: pointer;
-          transition: all 0.15s;
-        }
-        .preset-btn.active {
-          border-color: ${arcColorHex};
-          background: ${arcColorHex}22;
-          color: ${arcColorHex};
-        }
-
-        /* Info bar */
-        .info-bar {
-          display: flex;
-          gap: 5px;
-          padding: 8px 12px 0;
-          border-top: 1px solid var(--divider-color);
           margin-top: 6px;
-        }
-        .info-chip {
-          flex: 1;
           background: var(--secondary-background-color);
-          border-radius: 8px;
-          padding: clamp(5px,2cqi,8px) 4px;
-          text-align: center;
+          border-radius: 14px;
+          overflow: hidden;
         }
-        .info-chip-lbl {
-          font-size: clamp(8px, 2cqi, 10px);
-          font-weight: 700;
-          color: var(--secondary-text-color);
-          text-transform: uppercase;
-          letter-spacing: 0.5px;
-        }
-        .info-chip-val {
-          font-size: clamp(11px, 3.5cqi, 14px);
-          font-weight: 800;
+        .mode {
+          flex: 1;
+          height: 48px;
+          border: none;
+          background: transparent;
           color: var(--primary-text-color);
-          margin-top: 1px;
+          cursor: pointer;
+          display: flex; align-items: center; justify-content: center;
+          border-radius: 14px;
+          transition: background 0.15s, color 0.15s;
+        }
+        .mode ha-icon { --mdc-icon-size: 22px; }
+        .mode.active { color: #fff; }
+        .presets {
+          display: ${presetModes.length > 1 ? "flex" : "none"};
+          flex-wrap: wrap; gap: 6px; justify-content: center;
+          margin-top: 12px;
+        }
+        .preset {
+          padding: 6px 14px;
+          border-radius: 16px;
+          border: 1px solid var(--divider-color);
+          background: transparent;
+          color: var(--secondary-text-color);
+          font-size: 13px; font-weight: 500;
+          cursor: pointer;
+        }
+        .preset.active { border-color: ${color}; color: ${color}; }
+        .tiles {
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(68px, 1fr));
+          gap: 8px;
+          margin-top: 14px;
+        }
+        .tile {
+          background: var(--secondary-background-color);
+          border-radius: 12px;
+          padding: 8px 10px;
+          min-width: 0;
+        }
+        .tile .lbl {
+          display: flex; align-items: center; gap: 4px;
+          font-size: 12px;
+          color: var(--secondary-text-color);
+          white-space: nowrap;
+        }
+        .tile .lbl ha-icon { --mdc-icon-size: 16px; flex-shrink: 0; }
+        @container (max-width: 300px) {
+          .wrap { padding: 10px 10px 12px; }
+          .name {
+            font-size: 13px;
+            line-height: 1.25;
+            min-height: 2.5em;
+            display: flex; align-items: center; justify-content: center;
+          }
+          .status { font-size: 11px; }
+          .current { font-size: 12px; margin-top: 4px; }
+          .round-btn { width: 38px; height: 38px; }
+          .mode { height: 42px; }
+          .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 12px; }
+          .tile .val { font-size: 14px; }
+        }
+        @container (max-width: 239px) {
+          .badge { display: none; }
+          .dial { aspect-ratio: ${VB_W} / 160; }
+          svg { height: auto; }
+          .center { top: 58%; width: 66%; }
+          .adjust {
+            position: static;
+            transform: none;
+            width: auto;
+            justify-content: center;
+            gap: 18px;
+            margin-top: 8px;
+          }
+        }
+        @container (max-width: 345px) {
+          .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+        @container (max-width: 400px) {
+          .tile { padding: 8px; }
+          .tile .lbl { font-size: 11.5px; gap: 3px; }
+          .tile .lbl ha-icon { display: none; }
+        }
+        .tile .val {
+          margin-top: 3px;
+          font-size: 15px; font-weight: 500;
+          color: var(--primary-text-color);
+          white-space: nowrap;
         }
       </style>
 
       <ha-card>
-        <div class="name-bar">${name}</div>
-
-        <div class="dial-wrap">
-          <svg id="dial-svg" class="dial-svg" viewBox="0 0 200 185" preserveAspectRatio="xMidYMid meet">
-
-            <!-- Track -->
-            <path d="${this._arc(CX,CY,R,-216,36)}"
-              fill="none" stroke="var(--divider-color,#ddd)" stroke-width="8" stroke-linecap="round"/>
-
-            <!-- Active arc — gray when blocked -->
-            <path d="${this._arc(CX,CY,R,-216,arcFill)}"
-              fill="none" stroke="${arcColorHex}" stroke-width="8"
-              stroke-linecap="round" opacity="${isOff ? 0.35 : 1}"/>
-
-            <!-- Draggable thumb -->
-            <g id="drag-thumb">
-              <circle cx="${thumbX}" cy="${thumbY}" r="10"
-                fill="${arcColorHex}" opacity="${isOff ? 0.35 : 1}"/>
-              <circle cx="${thumbX}" cy="${thumbY}" r="5"
-                fill="white" opacity="${isOff ? 0.35 : 1}"/>
+       <div class="wrap">
+        <div class="name">${name}</div>
+        <div class="dial-area">
+          ${hasWindowSensor ? `<div class="badge left window ${windowActive ? "active" : ""}"
+            title="${windowOpen ? (windowActive ? "Geam deschis — termostat oprit" : "Geam deschis") : "Geam închis"}">
+            <ha-icon icon="${windowOpen ? "mdi:window-open-variant" : "mdi:window-closed-variant"}"></ha-icon>
+          </div>` : ""}
+          ${hasOutdoor ? `<div class="badge right sun ${sunActive ? "active" : ""}"
+            title="${sunActive ? "Exterior cald — încălzire oprită" : "Exterior"}">
+            <ha-icon icon="mdi:white-balance-sunny"></ha-icon>
+          </div>` : ""}
+        <div class="dial">
+          <svg id="dial" viewBox="0 0 ${VB_W} ${VB_H}">
+            <path d="${this._arc(ARC_START, ARC_END)}" fill="none"
+              stroke="var(--divider-color, #e0e0e0)" stroke-width="10" stroke-linecap="round" opacity="0.7"/>
+            <path id="arc-active" d="${this._arc(ARC_START, Math.max(targetDeg, ARC_START + 0.01))}" fill="none"
+              stroke="${color}" stroke-width="10" stroke-linecap="round" opacity="${arcOpacity}"/>
+            ${hasCurrent ? `<circle cx="${dot.x}" cy="${dot.y}" r="3" fill="var(--secondary-text-color)"/>` : ""}
+            <g id="thumb" transform="translate(${thumb.x} ${thumb.y})" opacity="${isOff ? 0.5 : 1}">
+              <circle r="20" fill="transparent"/>
+              <circle r="9" fill="#fff" stroke="${color}" stroke-width="3"/>
             </g>
-
-            <!-- Window icon — positioned ABOVE the arc start (top-left) -->
-            <g transform="translate(22,22)" opacity="${windowOpen ? 1 : 0.3}">
-              <rect x="-13" y="-13" width="26" height="26" rx="6"
-                fill="${windowOpen ? '#3498db18' : 'transparent'}"
-                stroke="${windowOpen ? '#3498db' : 'var(--secondary-text-color)'}" stroke-width="1.5"/>
-              <line x1="-5" y1="-8" x2="-5" y2="8" stroke="${windowColor}" stroke-width="1.5"/>
-              <line x1="5" y1="-8" x2="5" y2="8" stroke="${windowColor}" stroke-width="1.5"/>
-              <line x1="-8" y1="0" x2="8" y2="0" stroke="${windowColor}" stroke-width="1.2"/>
-              <rect x="-9" y="-10" width="18" height="20" rx="2"
-                fill="none" stroke="${windowColor}" stroke-width="1.5"/>
-            </g>
-
-            <!-- Sun icon — positioned ABOVE the arc end (top-right) -->
-            <g transform="translate(178,22)" opacity="${outdoorBlocking ? 1 : 0.3}">
-              <rect x="-13" y="-13" width="26" height="26" rx="6"
-                fill="${outdoorBlocking ? '#e67e2218' : 'transparent'}"
-                stroke="${outdoorBlocking ? '#e67e22' : 'var(--secondary-text-color)'}" stroke-width="1.5"/>
-              <circle cx="0" cy="0" r="5" fill="none" stroke="${sunColor}" stroke-width="1.5"/>
-              <line x1="0" y1="-9" x2="0" y2="-7" stroke="${sunColor}" stroke-width="1.5" stroke-linecap="round"/>
-              <line x1="0" y1="7" x2="0" y2="9" stroke="${sunColor}" stroke-width="1.5" stroke-linecap="round"/>
-              <line x1="-9" y1="0" x2="-7" y2="0" stroke="${sunColor}" stroke-width="1.5" stroke-linecap="round"/>
-              <line x1="7" y1="0" x2="9" y2="0" stroke="${sunColor}" stroke-width="1.5" stroke-linecap="round"/>
-              <line x1="-6.4" y1="-6.4" x2="-4.9" y2="-4.9" stroke="${sunColor}" stroke-width="1.5" stroke-linecap="round"/>
-              <line x1="4.9" y1="4.9" x2="6.4" y2="6.4" stroke="${sunColor}" stroke-width="1.5" stroke-linecap="round"/>
-              <line x1="6.4" y1="-6.4" x2="4.9" y2="-4.9" stroke="${sunColor}" stroke-width="1.5" stroke-linecap="round"/>
-              <line x1="-4.9" y1="4.9" x2="-6.4" y2="6.4" stroke="${sunColor}" stroke-width="1.5" stroke-linecap="round"/>
-            </g>
-
           </svg>
 
-          <div class="dial-overlay">
-            <div class="current-temp-wrap">
-              <span class="current-temp">
-                ${currentTemp != null ? currentTemp.toFixed(1) : "—"}
-              </span>
-              <span class="current-unit">°C</span>
+          <div class="center">
+            <div class="status">${statusLabel}</div>
+            <div class="target">
+              <span class="int" id="t-int">${parts.int}</span>
+              <span class="side"><span class="unit">°C</span><span class="dec" id="t-dec">${parts.dec}</span></span>
             </div>
-            <div style="display:flex;justify-content:center;margin-top:4px">
-              ${centerIcon}
-            </div>
-            <div class="target-label">țintă: ${targetTemp || "—"}°C</div>
-          </div>
-        </div>
-
-        <!-- Temp controls with fixed-width center -->
-        <div class="temp-controls">
-          <button class="temp-btn" id="btn-minus">−</button>
-          <div class="temp-value-wrap">
-            <span class="temp-value">${targetTemp != null ? targetTemp : "—"}</span>
-            <span class="temp-unit-s">°C</span>
-          </div>
-          <button class="temp-btn" id="btn-plus">+</button>
-        </div>
-
-        <!-- Mode buttons — rectangular, full width -->
-        <div class="mode-row">
-          ${modeButtons.map(b => `
-            <button class="mode-btn ${b.cls} ${hvacMode === b.mode || (isBlocked && b.mode === 'off') ? 'active' : ''}"
-              data-mode="${b.mode}">
-              <span class="mode-btn-icon">${b.icon}</span>
-              <span class="mode-btn-label">${b.label}</span>
-            </button>
-          `).join("")}
-        </div>
-
-        <!-- Presets -->
-        <div class="preset-section">
-          <div class="preset-label">Preseturi</div>
-          <div class="preset-btns">
-            ${presetModes.map(p => `
-              <button class="preset-btn ${presetMode === p ? 'active' : ''}" data-preset="${p}">
-                ${p === "none" ? "Manual" : p}
-              </button>
-            `).join("")}
-          </div>
-        </div>
-
-        <!-- Info bar -->
-        <div class="info-bar">
-          <div class="info-chip">
-            <div class="info-chip-lbl">Histereza</div>
-            <div class="info-chip-val">±${hysteresis}°C</div>
-          </div>
-          <div class="info-chip">
-            <div class="info-chip-lbl">Exterior</div>
-            <div class="info-chip-val" style="color:${outdoorBlocking && hvacMode === 'heat' ? '#e67e22' : 'var(--primary-text-color)'}">
-              ${outdoorTemp != null ? outdoorTemp + "°C" : "—"}
+            <div class="current">
+              <ha-icon icon="mdi:thermometer"></ha-icon>
+              <span>${hasCurrent ? Number(currentTemp).toFixed(1) : "—"} °C</span>
             </div>
           </div>
-          <div class="info-chip">
-            <div class="info-chip-lbl">Prag ext.</div>
-            <div class="info-chip-val">${outdoorThr}°C</div>
+        </div>
+
+          <div class="adjust">
+            <button class="round-btn" id="btn-minus" aria-label="Scade temperatura"><ha-icon icon="mdi:minus"></ha-icon></button>
+            <button class="round-btn" id="btn-plus" aria-label="Crește temperatura"><ha-icon icon="mdi:plus"></ha-icon></button>
           </div>
         </div>
 
+        <div class="modes">
+          ${modes
+            .map(
+              (m) => `<button class="mode ${hvacMode === m.mode ? "active" : ""}" data-mode="${m.mode}"
+                title="${m.label}" aria-label="${m.label}"
+                style="${hvacMode === m.mode ? `background:${m.active}` : ""}">
+                <ha-icon icon="${m.icon}"></ha-icon></button>`
+            )
+            .join("")}
+        </div>
+
+        <div class="presets">
+          ${presetModes
+            .map(
+              (p) => `<button class="preset ${presetMode === p ? "active" : ""}" data-preset="${p}">${
+                p === "none" ? "Manual" : p
+              }</button>`
+            )
+            .join("")}
+        </div>
+
+        <div class="tiles">
+          ${tiles
+            .map(
+              (t) => `<div class="tile">
+                <div class="lbl"><ha-icon icon="${t.icon}" ${t.color ? `style="color:${t.color}"` : ""}></ha-icon>${t.label}</div>
+                <div class="val" ${t.color ? `style="color:${t.color}"` : ""}>${t.value}</div>
+              </div>`
+            )
+            .join("")}
+        </div>
+       </div>
       </ha-card>
     `;
 
-    // +/- buttons
-    this.shadowRoot.querySelector("#btn-minus")?.addEventListener("click", () => {
-      const n = Math.round((Math.max((targetTemp || 21) - tempStep, minTemp)) * 100) / 100;
-      this._call("climate", "set_temperature", { entity_id: entityId, temperature: n });
-    });
-    this.shadowRoot.querySelector("#btn-plus")?.addEventListener("click", () => {
-      const n = Math.round((Math.min((targetTemp || 21) + tempStep, maxTemp)) * 100) / 100;
-      this._call("climate", "set_temperature", { entity_id: entityId, temperature: n });
-    });
-
-    // Mode buttons
-    this.shadowRoot.querySelectorAll(".mode-btn").forEach(b => {
+    const root = this.shadowRoot;
+    const nudge = (delta) => {
+      const base = targetTemp != null ? targetTemp : 21;
+      const next = this._snap(base + delta, step, minTemp, maxTemp);
+      this._call("climate", "set_temperature", { entity_id: entityId, temperature: next });
+    };
+    root.querySelector("#btn-minus")?.addEventListener("click", () => nudge(-step));
+    root.querySelector("#btn-plus")?.addEventListener("click", () => nudge(step));
+    root.querySelectorAll(".mode").forEach((b) =>
       b.addEventListener("click", () =>
-        this._call("climate", "set_hvac_mode", { entity_id: entityId, hvac_mode: b.dataset.mode }));
-    });
-
-    // Preset buttons
-    this.shadowRoot.querySelectorAll(".preset-btn").forEach(b => {
+        this._call("climate", "set_hvac_mode", { entity_id: entityId, hvac_mode: b.dataset.mode })
+      )
+    );
+    root.querySelectorAll(".preset").forEach((b) =>
       b.addEventListener("click", () =>
-        this._call("climate", "set_preset_mode", { entity_id: entityId, preset_mode: b.dataset.preset }));
-    });
+        this._call("climate", "set_preset_mode", { entity_id: entityId, preset_mode: b.dataset.preset })
+      )
+    );
 
-    // Draggable arc thumb
-    const svg = this.shadowRoot.querySelector("#dial-svg");
+    const svg = root.querySelector("#dial");
     if (svg) {
-      this._setupDrag(svg, entityId, minTemp, maxTemp, targetTemp, tempStep);
+      this._setupDrag(svg, { entityId, minTemp, maxTemp, step, target: targetTemp });
     }
   }
-
-  getCardSize() { return 6; }
 }
 
 customElements.define("smart-thermostat-card", SmartThermostatCard);
@@ -556,12 +602,12 @@ window.customCards = window.customCards || [];
 window.customCards.push({
   type: "smart-thermostat-card",
   name: "Smart Thermostat Card",
-  description: "Card responsive pentru Smart Thermostat",
+  description: "Card în stilul termostatului standard, cu detalii despre geam, exterior și histereză",
   preview: false,
 });
 
 console.info(
-  `%c SMART-THERMOSTAT-CARD %c v5.0.0 `,
-  "color: white; background: #10b981; font-weight: 700;",
-  "color: #10b981; background: white; font-weight: 700;"
+  "%c SMART-THERMOSTAT-CARD %c v6.5.0 ",
+  "color:white;background:#ff8100;font-weight:700;border-radius:3px 0 0 3px;padding:2px 4px",
+  "color:#ff8100;background:#333;font-weight:700;border-radius:0 3px 3px 0;padding:2px 4px"
 );
